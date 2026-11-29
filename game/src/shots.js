@@ -1,9 +1,9 @@
-// The screenshot scenes behind ?shot=select|fight|special|ko. Each one plays
+// The screenshot scenes behind ?shot=select|fight|super|ko. Each one plays
 // the real rules forward from a fresh world for a fixed number of steps,
 // steered by the same autopilot brains a CPU opponent uses, so the frame is
 // what a short game really looks like and the same seed always gives the
 // same frame.
-import { PHASE_FIGHT, PHASE_ROUND_END, createBrain } from './world.js';
+import { PHASE_FIGHT, PHASE_MATCH_END, PHASE_ROUND_END, createBrain } from './world.js';
 import { SCREEN_PLAY, SCREEN_SELECT, SCREEN_TITLE } from './render.js';
 import { STEP } from './config.js';
 
@@ -33,53 +33,44 @@ export function stageShot(name, world, rng) {
   }
   if (name === 'fight') {
     world.resetMatch();
-    const brain0 = createBrain(rng, 1.1);
-    const brain1 = createBrain(rng, 1.0);
-    // Open with a scripted combo: Pyra walks in and lands jab, jab, kick
-    // up close, so the cover shows the combo counter mid-chain.
+    // The cover is the parry moment: Nori jabs, Pyra taps block just
+    // before it lands — gold aura, PARRY! floater, gold burst, Nori
+    // staggered with dizzy stars. The frame is frozen mid-hitstop, so
+    // every one of those tells is still on screen when it is captured.
     stepWithBrains(world, createBrain(rng, 0.2), createBrain(rng, 0.2), 1.8);
     const st0 = world.state;
     st0.fighters[0].x = 560;
     st0.fighters[1].x = 640;
-    for (let i = 0; i < 62; i += 1) {
-      const pad0 = { ...BLANK, right: i < 36 };
+    // Drain any hitstop left over from the warm-up fight: a swallowed
+    // press would break the scripted parry.
+    for (let i = 0; i < 30 && st0.hitstop > 0; i += 1) world.step(STEP, blankPads(), blankPads());
+    for (let i = 0; i < 10; i += 1) {
+      const pressed1 = { ...BLANK };
+      if (i === 0) pressed1.jab = true;
       const pressed0 = { ...BLANK };
-      if (i === 0 || i === 18) pressed0.jab = true;
-      if (i === 36) pressed0.kick = true;
-      world.step(STEP, [pad0, { ...BLANK }], [pressed0, { ...BLANK }]);
+      if (i === 2) pressed0.block = true;
+      world.step(STEP, [{ ...BLANK, block: i >= 2 }, { ...BLANK }], [pressed0, pressed1]);
     }
-    // Fight until both fighters have taken damage, then a little further
-    // so a hit spark is still in the air.
-    for (let t = 0; t < 25; t += STEP) {
-      const a = brain0(world, 0);
-      const b = brain1(world, 1);
-      world.step(STEP, [a.pad, b.pad], [a.pressed, b.pressed]);
-      const st = world.state;
-      if (st.phase === PHASE_FIGHT && st.fighters[0].hp < 96 && st.fighters[1].hp < 96 && t > 5) break;
-    }
-    // Settle the frame: keep playing until neither fighter is flashing
-    // from a hit, so the cover shows both fighters in their true colours.
-    for (let i = 0; i < 40; i += 1) {
-      const st = world.state;
-      if (st.fighters[0].flash <= 0 && st.fighters[1].flash <= 0 && st.hitstop <= 0) break;
-      const a = brain0(world, 0);
-      const b = brain1(world, 1);
-      world.step(STEP, [a.pad, b.pad], [a.pressed, b.pressed]);
-    }
+    // Clear the FIGHT! banner: the parry is the shot, not the intro.
+    st0.banner = { main: '', sub: '', t: 0, dur: 0 };
     return { screen: SCREEN_PLAY };
   }
-  if (name === 'special') {
+  if (name === 'super') {
     world.resetMatch();
     const st = world.state;
-    // Skip the intro, square the fighters up at range, charge Pyra.
+    // Skip the intro, square the fighters up at range, charge Pyra full.
     stepWithBrains(world, createBrain(rng, 0.2), createBrain(rng, 0.2), 1.8);
     st.fighters[0].x = 380;
     st.fighters[1].x = 920;
     st.fighters[0].meter = 100;
     st.fighters[1].meter = 62;
     st.timer = 52;
-    // Fire Pyra's special and freeze the bolt mid-flight.
-    world.step(STEP, blankPads(), [{ ...BLANK, special: true }, { ...BLANK }]);
+    // A full meter fires a SUPER: fire it (retrying through any hitstop)
+    // and freeze the big bolt mid-flight.
+    for (let i = 0; i < 30 && st.hitstop > 0; i += 1) world.step(STEP, blankPads(), blankPads());
+    for (let i = 0; i < 10 && !st.fighters[0].attack; i += 1) {
+      world.step(STEP, blankPads(), [{ ...BLANK, special: true }, { ...BLANK }]);
+    }
     for (let i = 0; i < 120; i += 1) {
       world.step(STEP, blankPads(), blankPads());
       const p = st.projectiles[0];
@@ -105,10 +96,14 @@ export function stageShot(name, world, rng) {
       world.step(STEP, [a.pad, b.pad], [a.pressed, b.pressed]);
       if (st.phase === PHASE_ROUND_END) break;
     }
-    // Capture at round end, not match end: the big K.O.! banner, the loser
-    // flat on the floor and the winner's pose — the match-end screen would
-    // bury all three under its own overlay.
-    for (let i = 0; i < 36; i += 1) world.step(STEP, blankPads(), blankPads());
+    // Let the round end play out into the composed victory screen, then
+    // capture that: the winner in pose, the score, the match stats and
+    // the rematch prompt — the end screen as a scene of its own.
+    for (let i = 0; i < 400; i += 1) {
+      world.step(STEP, blankPads(), blankPads());
+      if (st.phase === PHASE_MATCH_END) break;
+    }
+    for (let i = 0; i < 24; i += 1) world.step(STEP, blankPads(), blankPads());
     return { screen: SCREEN_PLAY };
   }
   // Title / versus scene: fresh fighters facing off under the logo.

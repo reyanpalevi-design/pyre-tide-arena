@@ -23,7 +23,7 @@ export const ATTACKS = {
   jab: { range: 86, damage: 5, startup: 0.06, active: 0.08, recovery: 0.14, meter: 8, push: 120, hitstun: 0.28, blockstun: 0.16, height: 66 },
   kick: { range: 132, damage: 9, startup: 0.12, active: 0.1, recovery: 0.26, meter: 12, push: 260, hitstun: 0.38, blockstun: 0.22, height: 58 },
   sweep: { range: 150, damage: 7, startup: 0.14, active: 0.1, recovery: 0.3, meter: 10, push: 200, hitstun: 0.5, blockstun: 0.2, height: 34 },
-  special: { range: 60, damage: 4, startup: 0.16, active: 0.08, recovery: 0.34, meter: 0, push: 140, hitstun: 0.3, blockstun: 0.2, height: 66, cost: 50, projectileDamage: 12, projectileSpeed: 620 },
+  special: { range: 60, damage: 4, startup: 0.16, active: 0.08, recovery: 0.34, meter: 0, push: 140, hitstun: 0.3, blockstun: 0.2, height: 66, cost: 50 },
 };
 
 /** Chip damage when a hit is blocked. */
@@ -36,6 +36,15 @@ export const HITSTOP = { jab: 0.055, kick: 0.1, sweep: 0.09, special: 0.07, proj
 export const COMBO_WINDOW = 1.2;
 /** Extra damage once a combo reaches 3 hits (capped at +3). */
 export const COMBO_BONUS = 2;
+
+/** Tap block within this window before a hit lands and the block is a parry. */
+export const PARRY_WINDOW = 0.15;
+/** How long a parried attacker stands staggered, open to a punish. */
+export const STAGGER_TIME = 0.65;
+/** Extra recovery when a jab/kick/sweep whiffs clean — the punish window. */
+export const WHIFF_RECOVERY = { jab: 0.18, kick: 0.28, sweep: 0.3 };
+/** A full meter (100) turns the special into a SUPER: bigger, faster, harder. */
+export const SUPER = { cost: 100, damage: 20, speed: 820, radius: 26 };
 
 export const FIGHTERS = [
   {
@@ -56,6 +65,7 @@ export const FIGHTERS = [
     dmgMul: 1,
     reachMul: 1,
     jabColor: '#ffb03a',
+    bolt: { speed: 620, damage: 12, radius: 14 },
   },
   {
     id: 'nori',
@@ -75,6 +85,7 @@ export const FIGHTERS = [
     dmgMul: 1,
     reachMul: 1.15,
     jabColor: '#7fe3d0',
+    bolt: { speed: 520, damage: 12, radius: 18 },
   },
   {
     id: 'kai',
@@ -94,6 +105,7 @@ export const FIGHTERS = [
     dmgMul: 1.3,
     reachMul: 0.95,
     jabColor: '#ffd166',
+    bolt: { speed: 420, damage: 16, radius: 18 },
   },
   {
     id: 'mira',
@@ -113,6 +125,7 @@ export const FIGHTERS = [
     dmgMul: 0.85,
     reachMul: 1.05,
     jabColor: '#c9f7ff',
+    bolt: { speed: 760, damage: 10, radius: 11 },
   },
 ];
 

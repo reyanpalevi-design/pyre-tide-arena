@@ -4,7 +4,7 @@
 // title, play and paused; the world itself carries intro, fight, round-end
 // and match-end inside play.
 //
-// ?seed=N fixes the random pattern. ?shot=title|fight|special|ko (with
+// ?seed=N fixes the random pattern. ?shot=select|fight|super|ko (with
 // &seed=N) stages that scene instead of running the loop, paints it twice
 // and sets window.__shotReady for a screenshot.
 import { STEP } from './config.js';
@@ -38,6 +38,8 @@ const SOUNDS = {
   kick: () => audio.kick(),
   block: () => audio.block(),
   whoosh: () => audio.whoosh(),
+  parry: () => audio.parry(),
+  super: () => audio.super(),
   sweep: () => audio.sweep(),
   sweepHit: () => audio.sweepHit(),
   combo: () => audio.combo(),
@@ -77,6 +79,7 @@ function runGame() {
   const demoBrain1 = createBrain(createRandom(seed ^ 0x7654321), 0.9);
   let screen = SCREEN_TITLE;
   let mode = '2p';
+  const BLANK_PAD = { left: false, right: false, jump: false, block: false, jab: false, kick: false, special: false };
   // Character select cursors: P1 picks first, then P2 (or the CPU).
   const sel = { p1: 0, p2: 1, p1Locked: false, p2Locked: false };
   const ui = { mode, sel };
@@ -224,13 +227,18 @@ function runGame() {
     }
     // SCREEN_PLAY
     const pads = input.pads();
-    const pressed = input.takePressed();
+    const st = world.state;
+    // During hitstop the world swallows the step without reading input,
+    // so a press made in that window must not be drained: it waits for
+    // the first step that actually runs.
+    const pressed = st.hitstop > 0
+      ? [{ ...BLANK_PAD }, { ...BLANK_PAD }]
+      : input.takePressed();
     if (mode === 'cpu') {
       const cpu = cpuBrain(world, 1);
       pads[1] = cpu.pad;
       pressed[1] = cpu.pressed;
     }
-    const st = world.state;
     if (st.phase === PHASE_FIGHT || st.phase === 'intro' || st.phase === 'roundEnd' || st.phase === 'matchEnd') {
       world.step(STEP, pads, pressed);
     }

@@ -64,6 +64,37 @@ export function createRenderer(canvas) {
       ctx.fillRect(sx, sy, 2.4, 2.4);
     }
     ctx.globalAlpha = 1;
+    // A big harvest moon, low in the east, with a couple of craters.
+    const moonX = 1080;
+    const moonY = 150;
+    const moonGlow = ctx.createRadialGradient(moonX, moonY, 10, moonX, moonY, 120);
+    moonGlow.addColorStop(0, 'rgba(255, 240, 200, 0.5)');
+    moonGlow.addColorStop(1, 'rgba(255, 240, 200, 0)');
+    ctx.fillStyle = moonGlow;
+    ctx.fillRect(moonX - 120, moonY - 120, 240, 240);
+    ctx.fillStyle = '#fff2cf';
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, 44, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(220, 190, 140, 0.5)';
+    ctx.beginPath();
+    ctx.arc(moonX - 14, moonY - 8, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(moonX + 12, moonY + 14, 6, 0, Math.PI * 2);
+    ctx.fill();
+    // A shooting star every few seconds.
+    const shootT = time % 9;
+    if (shootT < 0.6) {
+      const sx = 200 + shootT * 900;
+      const sy = 60 + shootT * 120;
+      ctx.strokeStyle = 'rgba(255, 246, 232, 0.9)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx - 70, sy - 26);
+      ctx.stroke();
+    }
     // Slow clouds drifting past the sun.
     for (let i = 0; i < 3; i += 1) {
       const cx = ((i * 520 + time * (6 + i * 3)) % 1500) - 120;
@@ -231,6 +262,14 @@ export function createRenderer(canvas) {
     const dir = f.facing;
     const bob = f.state === 'idle' ? Math.sin(time * 3 + f.index * 2) * 3 : 0;
     const flash = f.flash > 0;
+    // A parry leaves a gold aura around the defender for a beat.
+    if (f.goldFlash > 0) {
+      const g = ctx.createRadialGradient(f.x, f.y - h / 2, 10, f.x, f.y - h / 2, 130);
+      g.addColorStop(0, 'rgba(255, 209, 102, 0.55)');
+      g.addColorStop(1, 'rgba(255, 209, 102, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(f.x - 130, f.y - h - 60, 260, 260);
+    }
     ctx.save();
     ctx.translate(f.x, f.y);
     if (f.state === 'ko') {
@@ -248,6 +287,8 @@ export function createRenderer(canvas) {
     drawBody(f, time, bob, flash);
     ctx.restore();
     if (f.state === 'block') drawBlockShield(f);
+    // Parried: dizzy stars circle the staggered fighter.
+    if (f.state === 'stagger') drawDizzy(f, time);
   }
 
   function drawShadowAt() {
@@ -613,18 +654,28 @@ export function createRenderer(canvas) {
   }
 
   function drawProjectile(p) {
-    const glow = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, 30);
+    // A SUPER bolt is nearly twice the size of a normal one.
+    const R = p.big ? 52 : 30;
+    const core = p.big ? 17 : 9;
+    const glow = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, R);
     glow.addColorStop(0, '#fff6e8');
     glow.addColorStop(0.4, p.color);
     glow.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, 30, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, R, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#fff6e8';
     ctx.beginPath();
-    ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, core, 0, Math.PI * 2);
     ctx.fill();
+    if (p.big) {
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, R + 8, 0, Math.PI * 2);
+      ctx.stroke();
+    }
   }
 
   function drawParticles(state) {
@@ -720,12 +771,16 @@ export function createRenderer(canvas) {
     rr(ctx, x, y, w, 10, 5);
     ctx.fill();
     const ready = frac >= 0.5;
-    ctx.fillStyle = ready ? PALETTE.meter : '#8a7a4a';
+    const superReady = frac >= 1;
+    ctx.fillStyle = superReady ? '#ffe9a8' : ready ? PALETTE.meter : '#8a7a4a';
     const bw = w * frac;
     if (alignRight) rr(ctx, x + w - bw, y, bw, 10, 5);
     else rr(ctx, x, y, bw, 10, 5);
     ctx.fill();
-    text(ctx, ready ? `${f.def.name} SPECIAL READY  (H or /)` : `METER ${Math.floor(f.meter)}`, alignRight ? x + w : x, y - 16, 13, ready ? PALETTE.meter : PALETTE.muted, alignRight ? 'right' : 'left', 800);
+    const label = superReady
+      ? `${f.def.name} SUPER READY  (H or /)`
+      : ready ? `${f.def.name} SPECIAL READY  (H or /)` : `METER ${Math.floor(f.meter)}`;
+    text(ctx, label, alignRight ? x + w : x, y - 16, 13, superReady ? '#ffe9a8' : ready ? PALETTE.meter : PALETTE.muted, alignRight ? 'right' : 'left', 800);
   }
 
   function drawBanner(state, screen) {
@@ -762,8 +817,8 @@ export function createRenderer(canvas) {
     ctx.fill();
     text(ctx, 'P1 — A/D move · W jump · S block · F jab · G kick · H special', 640, 472, 17, PALETTE.text, 'center', 700);
     text(ctx, 'P2 — ←/→ move · ↑ jump · ↓ block · , jab · . kick · / special', 640, 502, 17, PALETTE.text, 'center', 700);
-    text(ctx, 'Hold block + kick for a long sweep · Chain hits for a combo bonus · Special fires a bolt (50 meter)', 640, 532, 15, PALETTE.muted, 'center', 700);
-    text(ctx, 'Block stops the damage — but not the chip. P pause · M mute', 640, 560, 15, PALETTE.muted, 'center', 700);
+    text(ctx, 'Tap block just before a hit lands to PARRY it · Hold block + kick for a sweep · Full meter fires a SUPER bolt', 640, 532, 15, PALETTE.muted, 'center', 700);
+    text(ctx, 'A whiffed attack leaves you open — punish it. Block stops damage, not chip. P pause · M mute', 640, 560, 15, PALETTE.muted, 'center', 700);
     const mode = ui && ui.mode === 'cpu' ? 'VS CPU' : '2 PLAYERS';
     text(ctx, `PRESS 1 — 2 PLAYERS    ·    PRESS 2 — VS CPU    ·    ENTER — CHOOSE FIGHTER (${mode})`, 640, 632, 19, '#ffd166', 'center', 800, '#14101f');
   }
@@ -835,7 +890,7 @@ export function createRenderer(canvas) {
       text(ctx, `SPD ${dots(spd)}  PWR ${dots(pwr)}  RCH ${dots(rch)}`, ccx, y0 + 336, 13, PALETTE.muted, 'center', 700);
     }
     text(ctx, sel.p1Locked ? 'P2 — pick your fighter' : 'P1 — pick your fighter', 640, 560, 22, '#ffd166', 'center', 800, '#14101f');
-    text(ctx, 'Every fighter has its own reach, speed and damage — and its own bolt.', 640, 592, 17, PALETTE.muted, 'center', 700);
+    text(ctx, 'Every fighter has its own reach, speed and damage — and its own bolt. A full meter fires a SUPER.', 640, 592, 17, PALETTE.muted, 'center', 700);
     text(ctx, 'Esc — back to title', 640, 640, 16, PALETTE.muted, 'center', 700);
   }
 
@@ -846,13 +901,28 @@ export function createRenderer(canvas) {
     text(ctx, 'P or Esc to resume · R to restart the match', 640, 390, 20, PALETTE.muted, 'center', 700);
   }
 
+  /** The composed victory screen: winner, score, match stats, rematch. */
   function drawMatchEnd(state) {
     const winner = state.fighters[state.winner];
     if (!winner) return;
-    ctx.fillStyle = 'rgba(12, 8, 24, 0.35)';
+    const loser = state.fighters[1 - state.winner];
+    ctx.fillStyle = 'rgba(12, 8, 24, 0.45)';
     ctx.fillRect(0, 0, FIELD.width, FIELD.height);
+    // Gold-framed panel.
+    ctx.fillStyle = 'rgba(12, 8, 24, 0.55)';
+    rr(ctx, 240, 90, 800, 360, 18);
+    ctx.fill();
+    ctx.strokeStyle = winner.def.glow;
+    ctx.lineWidth = 4;
+    rr(ctx, 240, 90, 800, 360, 18);
+    ctx.stroke();
     text(ctx, `${winner.def.name} WINS THE MATCH`, 640, 150, 56, winner.def.glow, 'center', 900, '#14101f');
-    text(ctx, `${winner.def.title} takes it ${winner.wins} — ${state.fighters[1 - state.winner].wins}`, 640, 200, 22, PALETTE.text, 'center', 700);
+    text(ctx, `${winner.def.title} takes it ${winner.wins} — ${loser.wins}`, 640, 200, 22, PALETTE.text, 'center', 700);
+    const s = winner.stats || { dmg: 0, maxCombo: 0, parries: 0 };
+    const ls = loser.stats || { dmg: 0, maxCombo: 0, parries: 0 };
+    text(ctx, `DAMAGE ${s.dmg}   ·   BEST COMBO x${s.maxCombo}   ·   PARRIES ${s.parries}`, 640, 262, 20, PALETTE.meter, 'center', 800);
+    text(ctx, `${loser.def.name} — damage ${ls.dmg} · best combo x${ls.maxCombo} · parries ${ls.parries}`, 640, 298, 17, PALETTE.muted, 'center', 700);
+    text(ctx, winner.def.tagline, 640, 344, 18, PALETTE.text, 'center', 700);
     text(ctx, 'Press R or Enter for a rematch', 640, 640, 20, '#ffd166', 'center', 800, '#14101f');
   }
 

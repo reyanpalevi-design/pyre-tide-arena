@@ -117,6 +117,16 @@ export function createAudio() {
     whoosh() {
       noise(0.14, 0.22, 2400);
     },
+    parry() {
+      tone(1568, 0.1, 'square', 0.2);
+      tone(2093, 0.16, 'square', 0.16);
+      noise(0.08, 0.25, 5000);
+    },
+    super() {
+      tone(220, 0.4, 'sawtooth', 0.25, 1760);
+      noise(0.3, 0.25, 4000);
+      tone(880, 0.3, 'triangle', 0.2, 220);
+    },
     sweep() {
       noise(0.18, 0.3, 1600);
       tone(180, 0.14, 'sine', 0.3, 70);

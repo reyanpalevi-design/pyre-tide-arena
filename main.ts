@@ -6,11 +6,13 @@
 // with the vendored make.fun library. The game itself is a two-player fighting
 // game with a character select of four fighters — Pyra the Ember Fox, Nori the
 // Tide Heron, Kai the Stone Boar and Mira the Moon Moth — best of 3 rounds on a
-// 60-second timer, with jab, kick, a crouching sweep and a meter-powered special
-// bolt, blocking, jumping, combos with a damage bonus, hitstop, particles, KO
-// slow motion and synthesized WebAudio sound. Its 4 screenshots (the first by
-// name is the cover) are real renders of the game's own code, staged by
-// game/src/shots.js from a fixed seed.
+// 60-second timer, with jab, kick, a crouching sweep, a parry that staggers the
+// attacker, whiff-punish recovery, combos with a damage bonus, a meter-powered
+// special bolt that is different for each fighter and turns into a SUPER at a
+// full meter, blocking, jumping, hitstop, particles, KO slow motion, a victory
+// screen with the match stats and synthesized WebAudio sound. Its 4 screenshots
+// (the first by name is the cover) are real renders of the game's own code,
+// staged by game/src/shots.js from a fixed seed.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:

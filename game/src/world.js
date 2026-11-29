@@ -1,7 +1,7 @@
 // The fight itself: two fighters, health, meter, rounds, a timer, hitstun,
 // blocking, projectiles, particles and the KO. Pure simulation — no canvas,
 // no sound — so the screenshot scenes can run it forward from a seed.
-import { ATTACKS, CHIP, COMBO_BONUS, COMBO_WINDOW, FIELD, FIGHTERS, HITSTOP, MAX_HP, MAX_METER, PHYSICS, ROUNDS_TO_WIN, ROUND_TIME, STEP } from './config.js';
+import { ATTACKS, CHIP, COMBO_BONUS, COMBO_WINDOW, FIELD, FIGHTERS, HITSTOP, MAX_HP, MAX_METER, PARRY_WINDOW, PHYSICS, ROUNDS_TO_WIN, ROUND_TIME, STAGGER_TIME, STEP, SUPER, WHIFF_RECOVERY } from './config.js';
 
 export const PHASE_INTRO = 'intro';
 export const PHASE_FIGHT = 'fight';
@@ -28,10 +28,14 @@ function makeFighter(slot, rosterIndex) {
     blocking: false,
     onGround: true,
     flash: 0,
+    goldFlash: 0,
+    parryT: 0,
+    recoverDur: 0,
     walkPhase: 0,
     wins: 0,
     combo: 0,
     comboT: 0,
+    stats: { dmg: 0, maxCombo: 0, parries: 0 },
   };
 }
 
@@ -80,7 +84,11 @@ export function createWorld(rng) {
   }
 
   function resetRound() {
+    // Match stats live across rounds; only a new match resets them.
+    const oldStats = state.fighters.map((f) => f.stats);
     state.fighters = [makeFighter(0, state.roster[0]), makeFighter(1, state.roster[1])];
+    state.fighters[0].stats = oldStats[0];
+    state.fighters[1].stats = oldStats[1];
     state.fighters[0].wins = state.wins0 ?? 0;
     state.fighters[1].wins = state.wins1 ?? 0;
     state.projectiles = [];
@@ -100,6 +108,8 @@ export function createWorld(rng) {
     state.winner = -1;
     state.slowmo = 0;
     resetRound();
+    state.fighters[0].stats = { dmg: 0, maxCombo: 0, parries: 0 };
+    state.fighters[1].stats = { dmg: 0, maxCombo: 0, parries: 0 };
   }
 
   /** Pick the two fighters by their index in FIGHTERS, then restart. */
@@ -114,18 +124,43 @@ export function createWorld(rng) {
     // is already holding down. Everything else needs idle or walk.
     if (f.state !== 'idle' && f.state !== 'walk' && !(kind === 'sweep' && f.state === 'block')) return false;
     const def = ATTACKS[kind];
+    // A full meter turns the special into a SUPER: it costs the whole
+    // meter and fires a bigger, faster, harder bolt.
+    const isSuper = kind === 'special' && f.meter >= SUPER.cost;
     if (kind === 'special' && f.meter < def.cost) return false;
-    if (kind === 'special') f.meter -= def.cost;
+    if (kind === 'special') f.meter -= isSuper ? SUPER.cost : def.cost;
     f.blocking = false;
     f.state = 'attack';
     f.stateT = 0;
-    f.attack = { kind, t: 0, hitDone: false, fired: false };
-    state.events.push(kind === 'special' ? 'special' : kind === 'sweep' ? 'sweep' : 'whoosh');
+    f.attack = { kind, t: 0, hitDone: false, fired: false, super: isSuper };
+    state.events.push(isSuper ? 'super' : kind === 'special' ? 'special' : kind === 'sweep' ? 'sweep' : 'whoosh');
     return true;
   }
 
   function applyHit(attacker, defender, kind, damage, opts) {
     const def = ATTACKS[kind];
+    // A parry: the defender tapped block just before the hit landed. No
+    // damage, no chip — instead the attacker stands staggered, open to a
+    // punish, and the defender gains meter for the read.
+    const parry = defender.blocking && defender.parryT > 0 && defender.onGround && defender.state !== 'hit' && defender.state !== 'ko'
+      && Math.sign(defender.facing) === Math.sign(attacker.x - defender.x);
+    if (parry) {
+      defender.stats.parries += 1;
+      defender.goldFlash = 0.3;
+      defender.meter = Math.min(MAX_METER, defender.meter + 20);
+      attacker.combo = 0;
+      attacker.comboT = 0;
+      attacker.state = 'stagger';
+      attacker.stateT = 0;
+      attacker.attack = null;
+      attacker.vx = Math.sign(attacker.x - defender.x) * 60;
+      floater(defender.x, defender.y - defender.def.height - 34, 'PARRY!', '#ffd166');
+      burst(defender.x + defender.facing * 30, defender.y - 110, '#ffd166', 20, 380);
+      state.shake = Math.max(state.shake, 10);
+      state.hitstop = Math.max(state.hitstop, 0.12);
+      state.events.push('parry');
+      return 'parried';
+    }
     const blocked = defender.blocking && defender.onGround && defender.state !== 'hit' && defender.state !== 'ko'
       && Math.sign(defender.facing) === Math.sign(attacker.x - defender.x);
     if (blocked) {
@@ -148,6 +183,8 @@ export function createWorld(rng) {
     defender.comboT = 0;
     const bonus = attacker.combo >= 3 ? Math.min(COMBO_BONUS + 1, attacker.combo - 1) : 0;
     const dealt = Math.max(1, Math.round(damage * attacker.def.dmgMul) + bonus);
+    attacker.stats.dmg += dealt;
+    attacker.stats.maxCombo = Math.max(attacker.stats.maxCombo, attacker.combo);
     defender.hp = Math.max(0, defender.hp - dealt);
     defender.state = 'hit';
     defender.stateT = 0;
@@ -196,6 +233,8 @@ export function createWorld(rng) {
 
   function updateFighter(f, foe, pad, pressed, dt) {
     f.flash = Math.max(0, f.flash - dt);
+    f.goldFlash = Math.max(0, f.goldFlash - dt);
+    f.parryT = Math.max(0, f.parryT - dt);
     // The combo window ticks down while the fighter is free to act.
     if (f.comboT > 0) {
       f.comboT -= dt;
@@ -204,6 +243,26 @@ export function createWorld(rng) {
     if (f.state === 'ko') {
       f.vx *= 0.86;
       f.x += f.vx * dt;
+      return;
+    }
+    // Parried: dizzy and open — the punish window.
+    if (f.state === 'stagger') {
+      f.stateT += dt;
+      f.vx *= 0.86;
+      f.x += f.vx * dt;
+      if (f.stateT > STAGGER_TIME) {
+        f.state = 'idle';
+        f.stateT = 0;
+      }
+      return;
+    }
+    // Whiffed: the attack hit nothing, so the recovery lingers.
+    if (f.state === 'recover') {
+      f.stateT += dt;
+      if (f.stateT > (f.recoverDur ?? 0.2)) {
+        f.state = 'idle';
+        f.stateT = 0;
+      }
       return;
     }
     if (f.state === 'hit') {
@@ -232,12 +291,17 @@ export function createWorld(rng) {
       const total = def.startup + def.active + def.recovery;
       if (atk.kind === 'special' && !atk.fired && atk.t >= def.startup) {
         atk.fired = true;
+        // Each fighter fires its own bolt; a SUPER is bigger, faster, harder.
+        const bolt = f.def.bolt;
         state.projectiles.push({
           owner: f.index,
           x: f.x + f.facing * 46,
           y: f.y - 108,
-          vx: f.facing * def.projectileSpeed,
+          vx: f.facing * (atk.super ? SUPER.speed : bolt.speed),
           color: f.def.glow,
+          dmg: atk.super ? SUPER.damage : bolt.damage,
+          r: atk.super ? SUPER.radius : bolt.radius,
+          big: !!atk.super,
           life: 1.6,
         });
       }
@@ -254,8 +318,16 @@ export function createWorld(rng) {
         }
       }
       if (atk.t >= total) {
-        f.state = 'idle';
-        f.stateT = 0;
+        // A jab, kick or sweep that hit nothing leaves the fighter open:
+        // the recovery lingers, and a sharp foe punishes it.
+        if (!atk.hitDone && atk.kind !== 'special') {
+          f.state = 'recover';
+          f.stateT = 0;
+          f.recoverDur = WHIFF_RECOVERY[atk.kind] ?? 0.2;
+        } else {
+          f.state = 'idle';
+          f.stateT = 0;
+        }
         f.attack = null;
       }
       return;
@@ -275,6 +347,8 @@ export function createWorld(rng) {
       if (pad.left) move -= 1;
       if (pad.right) move += 1;
       f.blocking = !!pad.block && f.onGround;
+      // A fresh tap on block opens the parry window for a beat.
+      if (pressed.block) f.parryT = PARRY_WINDOW;
       if (f.blocking) {
         f.state = 'block';
         f.vx = 0;
@@ -328,10 +402,10 @@ export function createWorld(rng) {
       });
       const foe = state.fighters[1 - p.owner];
       const owner = state.fighters[p.owner];
-      if (foe.state !== 'ko' && Math.abs(p.x - foe.x) < 46 && p.y > foe.y - foe.def.height - 10 && p.y < foe.y + 10) {
+      if (foe.state !== 'ko' && Math.abs(p.x - foe.x) < (p.r ?? 14) + 32 && p.y > foe.y - foe.def.height - 10 && p.y < foe.y + 10) {
         p.life = 0;
         foe.stun = 0.4;
-        applyHit(owner, foe, 'special', ATTACKS.special.projectileDamage, {});
+        applyHit(owner, foe, 'special', p.dmg ?? 12, {});
         state.hitstop = Math.max(state.hitstop, HITSTOP.projectile);
       }
     }
@@ -458,14 +532,19 @@ export function createBrain(rng, aggression) {
       if (dist > 300) {
         brain.plan = { move: toward, attack: null, dur: rng.range(0.3, 0.7) };
       } else if (dist > 150) {
-        if (me.meter >= 50 && r < 0.35 * aggression) brain.plan = { move: null, attack: 'special', dur: 0.2 };
+        // A full meter is a SUPER waiting to happen — fire it eagerly.
+        const specialOdds = me.meter >= 100 ? 0.6 : me.meter >= 50 ? 0.35 * aggression : 0;
+        if (r < specialOdds) brain.plan = { move: null, attack: 'special', dur: 0.2 };
         else brain.plan = { move: toward, attack: null, dur: rng.range(0.25, 0.5) };
       } else if (dist > 90) {
         if (r < 0.45 * aggression) brain.plan = { move: null, attack: r < 0.6 ? 'kick' : 'jab', dur: 0.2 };
         else if (r < 0.6) brain.plan = { move: null, attack: null, dur: 0.25, block: true };
         else brain.plan = { move: toward, attack: null, dur: 0.2 };
       } else {
-        if (r < 0.55 * aggression) brain.plan = { move: null, attack: rng.next() < 0.5 ? 'jab' : 'kick', dur: 0.2 };
+        // The foe is winding up a hit up close: tap block and parry it.
+        if (foe.state === 'attack' && foe.attack && foe.attack.t < 0.08 && r < 0.3) {
+          brain.plan = { move: null, attack: null, dur: 0.2, parry: true };
+        } else if (r < 0.55 * aggression) brain.plan = { move: null, attack: rng.next() < 0.5 ? 'jab' : 'kick', dur: 0.2 };
         else if (r < 0.62 * aggression) brain.plan = { move: null, attack: 'sweep', dur: 0.2, sweep: true };
         else if (r < 0.7) brain.plan = { move: toward === 'right' ? 'left' : 'right', attack: null, dur: 0.3 };
         else brain.plan = { move: null, attack: null, dur: 0.2, block: true };
@@ -476,6 +555,11 @@ export function createBrain(rng, aggression) {
     if (!plan) return { pad, pressed };
     if (plan.move) pad[plan.move] = true;
     if (plan.block) pad.block = true;
+    if (plan.parry) {
+      // Parry: hold block and tap it fresh on the first step.
+      pad.block = true;
+      if (brain.cool > plan.dur - STEP * 1.5) pressed.block = true;
+    }
     if (plan.sweep) {
       // A sweep is down + kick: hold block, then kick.
       pad.block = true;

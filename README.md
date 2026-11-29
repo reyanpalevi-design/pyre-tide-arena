@@ -32,33 +32,43 @@ the CPU. P pauses, M mutes, R restarts.
 |---|---|---|
 | Move | A / D | ← / → |
 | Jump | W | ↑ |
-| Block | S | ↓ |
+| Block / Parry (tap block just before a hit lands) | S | ↓ |
 | Jab (fast, short) | F | , |
 | Kick (slower, longer reach) | G | . |
 | Sweep (hold block + kick, longest reach) | S + G | ↓ + . |
-| Special — fire a bolt (costs 50 meter) | H | / |
+| Special — fire your bolt (costs 50 meter) | H | / |
+| SUPER — a full meter fires a bigger, faster bolt | H at 100 meter | / at 100 meter |
 
 ## The fight
 
 - **Jab** is fast with short reach; **kick** reaches further but recovers
-  slower; **sweep** reaches furthest of all and keeps the foe down longer;
-  the **special bolt** crosses the whole arena and costs meter.
+  slower; **sweep** reaches furthest of all and keeps the foe down longer.
+- **Parry**: tap block just before a hit lands and the hit is turned —
+  no damage, no chip, the attacker stands staggered with dizzy stars
+  while you gain meter. A parry is the biggest read in the game.
+- **Whiff-punish**: a jab, kick or sweep that hits nothing recovers
+  slower, so a sharp foe punishes it.
+- Every fighter fires **its own bolt** — Pyra's flame is fast, Nori's
+  tide is wide, Kai's quake hits hardest, Mira's lunar is fastest —
+  and a **full meter fires a SUPER**: bigger, faster, 20 damage.
 - Chain hits inside the combo window to build a **combo** — from 3 hits
   the combo pays bonus damage and the counter shows above the health bar.
 - Every fighter has its own speed, reach and damage: Kai hits hardest and
   walks slowest, Mira is fastest and lightest, Nori reaches furthest,
   Pyra is the all-rounder.
-- Meter builds when you land hits and when you take them.
+- Meter builds when you land hits and when you take them, and a parry
+  pays 20 meter on top.
 - **Block** stops the damage but not the chip, and a blocked hit still
   pushes you back.
 - Hits freeze the action (hitstop), throw sparks and damage numbers, and
   shake the screen. A KO plays out in slow motion while the winner
-  erupts in embers and raises an arm.
+  erupts in embers and raises an arm, and the match ends on a victory
+  screen with the full match stats: damage, best combo, parries.
 
 ## Screenshots
 
 The four shots in `screenshots/` are real renders of the game's own
 code, staged by `game/src/shots.js` from a fixed seed
-(`?shot=fight|special|ko|select&seed=7`): mid-fight with a combo
-chaining, the special bolt mid-flight, the KO that wins the match,
-and the character select screen.
+(`?shot=fight|super|ko|select&seed=7`): the parry moment frozen
+mid-hitstop, the SUPER bolt mid-flight, the victory screen with the
+match stats, and the character select screen.
