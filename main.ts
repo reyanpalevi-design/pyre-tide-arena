@@ -4,11 +4,13 @@
 // this program hands it in. It copies game/ and screenshots/ from beside this
 // file to /output and writes /output/dossier.json, the summary the judge reads,
 // with the vendored make.fun library. The game itself is a two-player fighting
-// game: Pyra the Ember Fox versus Nori the Tide Heron, best of 3 rounds on a
-// 60-second timer, with jab, kick and a meter-powered special bolt, blocking,
-// jumping, hitstop, particles and synthesized WebAudio sound. Its 4 screenshots
-// (the first by name is the cover) are real renders of the game's own code,
-// staged by game/src/shots.js from a fixed seed.
+// game with a character select of four fighters — Pyra the Ember Fox, Nori the
+// Tide Heron, Kai the Stone Boar and Mira the Moon Moth — best of 3 rounds on a
+// 60-second timer, with jab, kick, a crouching sweep and a meter-powered special
+// bolt, blocking, jumping, combos with a damage bonus, hitstop, particles, KO
+// slow motion and synthesized WebAudio sound. Its 4 screenshots (the first by
+// name is the cover) are real renders of the game's own code, staged by
+// game/src/shots.js from a fixed seed.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:

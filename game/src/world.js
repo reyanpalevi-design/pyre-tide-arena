@@ -1,7 +1,7 @@
 // The fight itself: two fighters, health, meter, rounds, a timer, hitstun,
 // blocking, projectiles, particles and the KO. Pure simulation — no canvas,
 // no sound — so the screenshot scenes can run it forward from a seed.
-import { ATTACKS, CHIP, FIELD, FIGHTERS, HITSTOP, MAX_HP, MAX_METER, PHYSICS, ROUNDS_TO_WIN, ROUND_TIME, STEP } from './config.js';
+import { ATTACKS, CHIP, COMBO_BONUS, COMBO_WINDOW, FIELD, FIGHTERS, HITSTOP, MAX_HP, MAX_METER, PHYSICS, ROUNDS_TO_WIN, ROUND_TIME, STEP } from './config.js';
 
 export const PHASE_INTRO = 'intro';
 export const PHASE_FIGHT = 'fight';
@@ -10,16 +10,16 @@ export const PHASE_MATCH_END = 'matchEnd';
 
 const SPAWN_X = [400, 880];
 
-function makeFighter(index) {
-  const def = FIGHTERS[index];
+function makeFighter(slot, rosterIndex) {
+  const def = FIGHTERS[rosterIndex];
   return {
-    index,
+    index: slot,
     def,
-    x: SPAWN_X[index],
+    x: SPAWN_X[slot],
     y: FIELD.groundY,
     vx: 0,
     vy: 0,
-    facing: index === 0 ? 1 : -1,
+    facing: slot === 0 ? 1 : -1,
     hp: MAX_HP,
     meter: 0,
     state: 'idle',
@@ -30,6 +30,8 @@ function makeFighter(index) {
     flash: 0,
     walkPhase: 0,
     wins: 0,
+    combo: 0,
+    comboT: 0,
   };
 }
 
@@ -39,7 +41,8 @@ export function createWorld(rng) {
     phaseT: 0,
     round: 1,
     timer: ROUND_TIME,
-    fighters: [makeFighter(0), makeFighter(1)],
+    roster: [0, 1],
+    fighters: [makeFighter(0, 0), makeFighter(1, 1)],
     projectiles: [],
     particles: [],
     floaters: [],
@@ -77,7 +80,7 @@ export function createWorld(rng) {
   }
 
   function resetRound() {
-    state.fighters = [makeFighter(0), makeFighter(1)];
+    state.fighters = [makeFighter(0, state.roster[0]), makeFighter(1, state.roster[1])];
     state.fighters[0].wins = state.wins0 ?? 0;
     state.fighters[1].wins = state.wins1 ?? 0;
     state.projectiles = [];
@@ -95,19 +98,29 @@ export function createWorld(rng) {
     state.wins1 = 0;
     state.round = 1;
     state.winner = -1;
+    state.slowmo = 0;
     resetRound();
+  }
+
+  /** Pick the two fighters by their index in FIGHTERS, then restart. */
+  function setRoster(i0, i1) {
+    state.roster = [i0, i1];
+    resetMatch();
   }
 
   /** Start an attack; returns false when the fighter cannot act. */
   function startAttack(f, kind) {
-    if (f.state !== 'idle' && f.state !== 'walk') return false;
+    // A sweep is a crouching kick: it starts from block, where the fighter
+    // is already holding down. Everything else needs idle or walk.
+    if (f.state !== 'idle' && f.state !== 'walk' && !(kind === 'sweep' && f.state === 'block')) return false;
     const def = ATTACKS[kind];
     if (kind === 'special' && f.meter < def.cost) return false;
     if (kind === 'special') f.meter -= def.cost;
+    f.blocking = false;
     f.state = 'attack';
     f.stateT = 0;
     f.attack = { kind, t: 0, hitDone: false, fired: false };
-    state.events.push(kind === 'special' ? 'special' : 'whoosh');
+    state.events.push(kind === 'special' ? 'special' : kind === 'sweep' ? 'sweep' : 'whoosh');
     return true;
   }
 
@@ -120,23 +133,37 @@ export function createWorld(rng) {
       defender.state = 'hit';
       defender.stateT = 0;
       defender.vx = Math.sign(defender.x - attacker.x) * def.push * 0.4;
+      attacker.combo = 0;
+      attacker.comboT = 0;
       floater(defender.x, defender.y - defender.def.height - 30, 'BLOCK', '#7fe3d0');
       burst(defender.x + defender.facing * 30, defender.y - 110, '#7fe3d0', 8, 220);
       state.events.push('block');
       return 'blocked';
     }
-    defender.hp = Math.max(0, defender.hp - damage);
+    // Chain the combo: a hit inside the window adds one, and from 3 hits
+    // the combo pays a small damage bonus. Getting hit breaks your combo.
+    attacker.combo = attacker.comboT > 0 ? attacker.combo + 1 : 1;
+    attacker.comboT = COMBO_WINDOW;
+    defender.combo = 0;
+    defender.comboT = 0;
+    const bonus = attacker.combo >= 3 ? Math.min(COMBO_BONUS + 1, attacker.combo - 1) : 0;
+    const dealt = Math.max(1, Math.round(damage * attacker.def.dmgMul) + bonus);
+    defender.hp = Math.max(0, defender.hp - dealt);
     defender.state = 'hit';
     defender.stateT = 0;
     defender.flash = 0.16;
     defender.vx = Math.sign(defender.x - attacker.x) * def.push;
     attacker.meter = Math.min(MAX_METER, attacker.meter + def.meter);
     defender.meter = Math.min(MAX_METER, defender.meter + def.meter * 0.5);
-    floater(defender.x, defender.y - defender.def.height - 30, `-${damage}`, '#ffd166');
-    burst(defender.x, defender.y - 110, attacker.def.glow, kind === 'kick' ? 16 : 10, 340);
-    state.shake = Math.max(state.shake, kind === 'kick' ? 9 : 6);
+    floater(defender.x, defender.y - defender.def.height - 30, `-${dealt}`, '#ffd166');
+    if (attacker.combo >= 3) {
+      floater(attacker.x, attacker.y - attacker.def.height - 64, `x${attacker.combo} COMBO!`, attacker.def.glow);
+      state.events.push('combo');
+    }
+    burst(defender.x, defender.y - 110, attacker.def.glow, kind === 'kick' ? 18 : kind === 'sweep' ? 16 : 10, 360);
+    state.shake = Math.max(state.shake, kind === 'kick' ? 12 : kind === 'sweep' ? 11 : 6);
     state.hitstop = Math.max(state.hitstop, HITSTOP[kind] ?? 0.06);
-    state.events.push(kind === 'kick' ? 'kick' : 'punch');
+    state.events.push(kind === 'kick' ? 'kick' : kind === 'sweep' ? 'sweepHit' : 'punch');
     if (defender.hp <= 0) {
       defender.state = 'ko';
       defender.vx = Math.sign(defender.x - attacker.x) * 320;
@@ -154,7 +181,13 @@ export function createWorld(rng) {
     state.phase = PHASE_ROUND_END;
     state.phaseT = 0;
     state.hitstop = Math.max(state.hitstop, HITSTOP.ko);
-    state.shake = 14;
+    state.shake = 20;
+    // A KO plays out in slow motion for a beat, and the winner erupts
+    // in embers.
+    if (byKo) state.slowmo = 1.0;
+    const winner = state.fighters[winnerIndex];
+    burst(winner.x, winner.y - winner.def.height - 20, winner.def.glow, 30, 420, 140);
+    burst(winner.x, winner.y - 60, '#ffd166', 16, 300, 120);
     state.events.push('ko');
     const name = state.fighters[winnerIndex].def.name;
     if (byKo) setBanner('K.O.!', `${name} takes round ${state.round}`, 2.4);
@@ -163,6 +196,11 @@ export function createWorld(rng) {
 
   function updateFighter(f, foe, pad, pressed, dt) {
     f.flash = Math.max(0, f.flash - dt);
+    // The combo window ticks down while the fighter is free to act.
+    if (f.comboT > 0) {
+      f.comboT -= dt;
+      if (f.comboT <= 0) f.combo = 0;
+    }
     if (f.state === 'ko') {
       f.vx *= 0.86;
       f.x += f.vx * dt;
@@ -204,7 +242,7 @@ export function createWorld(rng) {
         });
       }
       if (!atk.hitDone && atk.t >= def.startup && atk.t <= def.startup + def.active) {
-        const reach = f.x + f.facing * def.range;
+        const reach = f.x + f.facing * def.range * f.def.reachMul;
         const front = Math.min(f.x, reach);
         const back = Math.max(f.x, reach);
         const inRange = foe.x + foe.def.width / 2 > front - 10 && foe.x - foe.def.width / 2 < back + 10
@@ -255,6 +293,7 @@ export function createWorld(rng) {
         state.events.push('jump');
       }
       if (pressed.jab) startAttack(f, 'jab');
+      else if (pressed.kick && pad.block) startAttack(f, 'sweep');
       else if (pressed.kick) startAttack(f, 'kick');
       else if (pressed.special) startAttack(f, 'special');
     }
@@ -323,7 +362,14 @@ export function createWorld(rng) {
       updateParticles(dt * 0.4);
       return;
     }
-    state.phaseT += dt;
+    // A KO plays in slow motion: the round-end clock runs at a third of
+    // speed while the slow-mo timer lasts.
+    let effDt = dt;
+    if (state.slowmo > 0) {
+      state.slowmo -= dt;
+      effDt = dt * 0.35;
+    }
+    state.phaseT += effDt;
     if (state.phase === PHASE_INTRO) {
       if (state.phaseT >= 1.7) {
         state.phase = PHASE_FIGHT;
@@ -339,13 +385,14 @@ export function createWorld(rng) {
       if (state.byKo && loser.state !== 'ko') loser.state = 'ko';
       const winner = state.fighters[state.roundWinner];
       if (winner.state !== 'ko') winner.state = 'win';
-      updateParticles(dt);
+      updateParticles(effDt);
       if (state.phaseT >= 2.4) {
         if (state.fighters[state.roundWinner].wins >= ROUNDS_TO_WIN) {
           state.winner = state.roundWinner;
           state.phase = PHASE_MATCH_END;
           state.phaseT = 0;
           const name = state.fighters[state.winner].def.name;
+          state.events.push('win');
           setBanner(`${name} WINS!`, 'Press R or Enter for a rematch', 999);
         } else {
           state.round += 1;
@@ -382,6 +429,7 @@ export function createWorld(rng) {
     step,
     resetMatch,
     resetRound,
+    setRoster,
     startAttack,
     /** Drain the sound events queued since the last call. */
     takeEvents() {
@@ -418,6 +466,7 @@ export function createBrain(rng, aggression) {
         else brain.plan = { move: toward, attack: null, dur: 0.2 };
       } else {
         if (r < 0.55 * aggression) brain.plan = { move: null, attack: rng.next() < 0.5 ? 'jab' : 'kick', dur: 0.2 };
+        else if (r < 0.62 * aggression) brain.plan = { move: null, attack: 'sweep', dur: 0.2, sweep: true };
         else if (r < 0.7) brain.plan = { move: toward === 'right' ? 'left' : 'right', attack: null, dur: 0.3 };
         else brain.plan = { move: null, attack: null, dur: 0.2, block: true };
       }
@@ -427,6 +476,11 @@ export function createBrain(rng, aggression) {
     if (!plan) return { pad, pressed };
     if (plan.move) pad[plan.move] = true;
     if (plan.block) pad.block = true;
+    if (plan.sweep) {
+      // A sweep is down + kick: hold block, then kick.
+      pad.block = true;
+      if (brain.cool > plan.dur - STEP * 1.5) pressed.kick = true;
+    }
     if (plan.attack && brain.cool > plan.dur - STEP * 1.5) pressed[plan.attack] = true;
     return { pad, pressed };
   };

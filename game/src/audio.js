@@ -117,6 +117,29 @@ export function createAudio() {
     whoosh() {
       noise(0.14, 0.22, 2400);
     },
+    sweep() {
+      noise(0.18, 0.3, 1600);
+      tone(180, 0.14, 'sine', 0.3, 70);
+    },
+    sweepHit() {
+      noise(0.14, 0.6, 500);
+      tone(90, 0.18, 'sine', 0.6, 40);
+    },
+    combo() {
+      tone(660, 0.07, 'square', 0.16);
+      tone(880, 0.07, 'square', 0.16);
+      tone(1320, 0.09, 'square', 0.14);
+    },
+    win() {
+      const notes = [523, 659, 784, 1047];
+      notes.forEach((n, i) => {
+        window.setTimeout(() => tone(n, 0.22, 'triangle', 0.22), i * 110);
+      });
+    },
+    select() {
+      tone(520, 0.06, 'square', 0.16);
+      tone(780, 0.08, 'square', 0.14);
+    },
     special() {
       tone(520, 0.28, 'sawtooth', 0.22, 1560);
       noise(0.2, 0.18, 3200);
