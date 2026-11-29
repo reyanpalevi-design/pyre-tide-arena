@@ -39,6 +39,15 @@ export function stageShot(name, world, rng) {
       const st = world.state;
       if (st.phase === PHASE_FIGHT && st.fighters[0].hp < 96 && st.fighters[1].hp < 96 && t > 5) break;
     }
+    // Settle the frame: keep playing until neither fighter is flashing
+    // from a hit, so the cover shows both fighters in their true colours.
+    for (let i = 0; i < 40; i += 1) {
+      const st = world.state;
+      if (st.fighters[0].flash <= 0 && st.fighters[1].flash <= 0 && st.hitstop <= 0) break;
+      const a = brain0(world, 0);
+      const b = brain1(world, 1);
+      world.step(STEP, [a.pad, b.pad], [a.pressed, b.pressed]);
+    }
     return { screen: SCREEN_PLAY };
   }
   if (name === 'special') {
